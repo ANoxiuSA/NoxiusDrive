@@ -29,6 +29,26 @@ function toUrl(relPath, isFolder) {
   return "/" + relPath + (isFolder ? "/" : "");
 }
 
+// Serve file contents from GitHub instead of Vercel, so browsing
+// and downloading files does not count against Vercel's edge request limits.
+// Set NOXI_CDN=off in the Vercel project to go back to serving from Vercel.
+const CDN_ENABLED = (process.env.NOXI_CDN || "on").toLowerCase() !== "off";
+const CDN_REPO = process.env.NOXI_CDN_REPO || "ANoxiuSA/NoxiusDrive";
+// Pin to the deployed commit so cached files always match this build.
+const CDN_REF = process.env.VERCEL_GIT_COMMIT_SHA || "main";
+// jsDelivr is not used: it refuses GitHub repos larger than 50 MB, and this one is
+// far bigger. raw.githubusercontent.com serves any public file with CORS enabled,
+// so the client-side ZIP downloads keep working.
+
+function encodePath(relPath) {
+  return relPath.split("/").map(encodeURIComponent).join("/");
+}
+
+function toFileUrl(relPath) {
+  if (!CDN_ENABLED) return toUrl(relPath, false);
+  return `https://raw.githubusercontent.com/${CDN_REPO}/${CDN_REF}/public/${encodePath(relPath)}`;
+}
+
 async function safeStat(p) {
   try {
     return await fs.stat(p);
@@ -79,7 +99,7 @@ async function walkFolder(absFolderPath) {
         kind: "file",
         name: ent.name,
         relPath: relChild,
-        url: toUrl(relChild, false),
+        url: toFileUrl(relChild),
         size: st ? st.size : 0,
         mtimeMs: st ? st.mtimeMs : Date.now()
       };
